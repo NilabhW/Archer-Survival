@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bow and Arrow Survival</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Press Start 2P', cursive;
+            background-color: #1a202c; /* Equivalent to dark gray or Tailwind's gray-900 */
+        }
+        canvas {
+            display: block;
+            background-color: #2d3748; /* Equivalent to gray-800 */
+            cursor: crosshair;
+        }
+        #abilityContainer {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 15px;
+        }
+        .ability-btn {
+            padding: 15px 30px;
+            font-size: 20px;
+            color: white;
+            border: 3px solid white;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.1s ease-in-out;
+        }
+        .ability-btn:active {
+            transform: translateY(3px);
+        }
+        #nukeBtn {
+            background-color: #dc2626; /* red-600 */
+            box-shadow: 0 5px #991b1b; /* red-800 */
+        }
+        #nukeBtn:hover {
+            background-color: #ef4444; /* red-500 */
+        }
+        #nukeBtn:active {
+             box-shadow: 0 2px #991b1b;
+        }
+        #autoShootBtn {
+            background-color: #2563eb; /* blue-600 */
+            box-shadow: 0 5px #1d4ed8; /* blue-800 */
+        }
+        #autoShootBtn:hover {
+            background-color: #3b82f6; /* blue-500 */
+        }
+        #autoShootBtn:active {
+             box-shadow: 0 2px #1d4ed8;
+        }
+        #stopSpawnBtn {
+            background-color: #f59e0b; /* amber-500 */
+            box-shadow: 0 5px #b45309; /* amber-700 */
+        }
+        #stopSpawnBtn:hover {
+            background-color: #fcd34d; /* amber-300 */
+        }
+        #stopSpawnBtn:active {
+             box-shadow: 0 2px #b45309;
+        }
+        .ability-btn:disabled {
+            background-color: #4b5563; /* gray-600 */
+            color: #d1d5db; /* gray-300 */
+            cursor: not-allowed;
+            box-shadow: 0 5px #1f2937; /* gray-800 */
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body class="bg-gray-900 flex items-center justify-center h-screen">
+
+    <!-- UI Elements for Score and Health -->
+    <div id="uiContainer" class="absolute top-0 left-0 w-full p-4 z-10">
+        <div class="max-w-7xl mx-auto flex justify-between items-center">
+            <div>
+                <span class="text-white text-lg md:text-2xl">SCORE: </span>
+                <span id="scoreEl" class="text-white text-lg md:text-2xl">0</span>
+            </div>
+            <div class="flex items-center">
+                <div class="w-48 h-6 bg-gray-600 rounded-full mr-3 border-2 border-white">
+                    <div id="healthBar" class="h-full bg-green-500 rounded-full transition-all duration-300" style="width: 100%;"></div>
+                </div>
+                <span id="healthEl" class="text-white text-lg md:text-2xl font-bold">100</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Ability Buttons -->
+    <div id="abilityContainer" class="z-10">
+        <button id="nukeBtn" class="ability-btn">NUKE</button>
+        <button id="autoShootBtn" class="ability-btn">AUTO</button>
+        <button id="stopSpawnBtn" class="ability-btn">STOP</button>
+    </div>
+
+    <!-- Modal for Start/Game Over -->
+    <div id="modalEl" class="fixed inset-0 bg-black bg-opacity-70 flex flex-col items-center justify-center text-white text-center p-4 z-20">
+        <h1 id="modalTitle" class="text-4xl md:text-6xl font-bold">SURVIVE!</h1>
+        <p class="mt-4 text-lg md:text-2xl">Level Reached: <span id="modalLevelEl">1</span></p>
+        <p class="mt-2 text-lg md:text-2xl">Final Score: <span id="modalScoreEl">0</span></p>
+        <button id="startGameBtn" class="mt-8 bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold py-4 px-8 rounded-lg text-2xl shadow-lg transform hover:scale-105 transition-transform duration-200">
+            START GAME
+        </button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // UI Elements
+        const scoreEl = document.getElementById('scoreEl');
+        const healthEl = document.getElementById('healthEl');
+        const healthBar = document.getElementById('healthBar');
+        const modalEl = document.getElementById('modalEl');
+        const modalScoreEl = document.getElementById('modalScoreEl');
+        const modalLevelEl = document.getElementById('modalLevelEl');
+        const startGameBtn = document.getElementById('startGameBtn');
+        const modalTitle = document.getElementById('modalTitle');
+        const nukeBtn = document.getElementById('nukeBtn');
+        const autoShootBtn = document.getElementById('autoShootBtn');
+        const stopSpawnBtn = document.getElementById('stopSpawnBtn');
+
+        let player;
+        let arrows = [];
+        let enemies = [];
+        let particles = [];
+        let score = 0;
+        let animationId;
+        let spawnInterval;
+        let difficultyInterval;
+        let nukeUsed = false;
+        let isAutoShooting = false;
+        let autoShootInterval;
+        let isSpawningStopped = false;
+
+        // --- Game Object Classes ---
+
+        // Player Class
+        class Player {
+            constructor(x, y, radius) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+                this.health = 100;
+                this.angle = 0;
+                this.level = 1;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.angle);
+
+                // Determine player level and color
+                if (score >= 10000) {
+                    this.level = 3;
+                } else if (score >= 5000) {
+                    this.level = 2;
+                } else {
+                    this.level = 1;
+                }
+
+                let playerColor = '#fde047'; // Level 1: yellow-300
+                if (this.level === 2) {
+                    playerColor = '#86efac'; // Level 2: green-300
+                } else if (this.level === 3) {
+                    playerColor = '#93c5fd'; // Level 3: blue-300
+                }
+                
+                // Draw Player Body
+                ctx.fillStyle = playerColor;
+                ctx.beginPath();
+                ctx.arc(0, 0, this.radius, 0, Math.PI * 2, false);
+                ctx.fill();
+
+                // Draw Bow
+                ctx.strokeStyle = '#92400e'; // amber-800
+                ctx.lineWidth = 5;
+                ctx.beginPath();
+                ctx.arc(this.radius, 0, this.radius, Math.PI * 0.5, Math.PI * 1.5, false);
+                ctx.stroke();
+
+                ctx.restore();
+            }
+
+            update() {
+                this.draw();
+                // Rotate player to face mouse
+                this.angle = Math.atan2(mouse.y - this.y, mouse.x - this.x);
+            }
+        }
+
+        // Arrow Class
+        class Arrow {
+            constructor(x, y, velocity) {
+                this.x = x;
+                this.y = y;
+                this.velocity = velocity;
+                this.radius = 5;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(Math.atan2(this.velocity.y, this.velocity.x));
+                
+                // Placeholder arrow graphic
+                ctx.fillStyle = '#fde047'; // yellow-300
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(-15, -3);
+                ctx.lineTo(-15, 3);
+                ctx.closePath();
+                ctx.fill();
+                // --- End of placeholder ---
+                
+                ctx.restore();
+            }
+
+            update() {
+                this.draw();
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+            }
+        }
+
+        // Enemy Class
+        class Enemy {
+            constructor(x, y, radius, velocity) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+                this.velocity = velocity;
+            }
+
+            draw() {
+                // Placeholder enemy graphic
+                ctx.fillStyle = '#ef4444'; // red-500
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2, false);
+                ctx.fill();
+            }
+
+            update() {
+                this.draw();
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+            }
+        }
+
+        // Particle Class (for effects)
+        class Particle {
+            constructor(x, y, radius, color, velocity) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+                this.color = color;
+                this.velocity = velocity;
+                this.alpha = 1;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2, false);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            update() {
+                this.draw();
+                this.velocity.x *= 0.99; // friction
+                this.velocity.y *= 0.99;
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+                this.alpha -= 0.02;
+            }
+        }
+
+        // --- Game Logic ---
+        function init() {
+            const x = canvas.width / 2;
+            const y = canvas.height / 2;
+            player = new Player(x, y, 25);
+            arrows = [];
+            enemies = [];
+            particles = [];
+            score = 0;
+            scoreEl.innerHTML = '0';
+            player.health = 100;
+            nukeUsed = false;
+            nukeBtn.disabled = false;
+            autoShootBtn.disabled = false;
+            stopSpawnBtn.disabled = false;
+            isAutoShooting = false;
+            isSpawningStopped = false;
+            clearInterval(autoShootInterval);
+            updateHealthUI();
+            modalEl.style.display = 'none';
+            clearInterval(spawnInterval);
+            clearInterval(difficultyInterval);
+        }
+
+        let spawnRate = 1200;
+        function startSpawning() {
+            spawnInterval = setInterval(spawnEnemy, spawnRate);
+            difficultyInterval = setInterval(() => {
+                if (spawnRate > 400) {
+                    spawnRate -= 50;
+                    clearInterval(spawnInterval);
+                    spawnInterval = setInterval(spawnEnemy, spawnRate);
+                }
+            }, 5000); // Increase difficulty every 5 seconds
+        }
+
+        function spawnEnemy() {
+            const radius = Math.random() * (30 - 10) + 10;
+            let x, y;
+
+            if (Math.random() < 0.5) {
+                x = Math.random() < 0.5 ? 0 - radius : canvas.width + radius;
+                y = Math.random() * canvas.height;
+            } else {
+                x = Math.random() * canvas.width;
+                y = Math.random() < 0.5 ? 0 - radius : canvas.height + radius;
+            }
+
+            const angle = Math.atan2(player.y - y, player.x - x);
+            const speed = 1.5 + (player.level * 0.2); // Enemies get slightly faster at higher levels
+            const velocity = {
+                x: Math.cos(angle) * speed,
+                y: Math.sin(angle) * speed,
+            };
+
+            enemies.push(new Enemy(x, y, radius, velocity));
+        }
+        
+        function updateHealthUI() {
+            healthEl.innerHTML = player.health;
+            healthBar.style.width = player.health + '%';
+            if (player.health > 60) {
+                healthBar.style.backgroundColor = '#22c55e'; // green-500
+            } else if (player.health > 30) {
+                healthBar.style.backgroundColor = '#eab308'; // yellow-500
+            } else {
+                healthBar.style.backgroundColor = '#ef4444'; // red-500
+            }
+        }
+        
+        function takeDamage(amount) {
+            player.health -= amount;
+            if (player.health < 0) player.health = 0;
+            updateHealthUI();
+            
+            // Disable ability buttons if health is too low
+            if (player.health <= 5 && !isAutoShooting) {
+                autoShootBtn.disabled = true;
+            }
+             if (player.health <= 10 && !isSpawningStopped) {
+                stopSpawnBtn.disabled = true;
+            }
+
+            if (player.health <= 0) {
+                gameOver();
+            }
+        }
+
+        function gameOver() {
+            cancelAnimationFrame(animationId);
+            clearInterval(spawnInterval);
+            clearInterval(difficultyInterval);
+            clearInterval(autoShootInterval);
+            modalTitle.innerHTML = 'GAME OVER';
+            modalScoreEl.innerHTML = score;
+            modalLevelEl.innerHTML = player.level;
+            startGameBtn.innerHTML = 'RESTART GAME';
+            modalEl.style.display = 'flex';
+            nukeBtn.disabled = true;
+            autoShootBtn.disabled = true;
+            stopSpawnBtn.disabled = true;
+        }
+
+        function gameLoop() {
+            animationId = requestAnimationFrame(gameLoop);
+            ctx.fillStyle = 'rgba(45, 55, 72, 0.2)'; // gray-800 with opacity for motion blur
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            player.update();
+
+            // Update particles
+            particles.forEach((particle, index) => {
+                if (particle.alpha <= 0) {
+                    particles.splice(index, 1);
+                } else {
+                    particle.update();
+                }
+            });
+
+            // Update arrows
+            arrows.forEach((arrow, index) => {
+                arrow.update();
+                // Remove arrows that go off screen
+                if (arrow.x + arrow.radius < 0 || arrow.x - arrow.radius > canvas.width ||
+                    arrow.y + arrow.radius < 0 || arrow.y - arrow.radius > canvas.height) {
+                    setTimeout(() => arrows.splice(index, 1), 0);
+                }
+            });
+            
+            // Update enemies and check collisions
+            enemies.forEach((enemy, enemyIndex) => {
+                enemy.update();
+
+                // Collision: Enemy vs Player
+                const distPlayerEnemy = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+                if (distPlayerEnemy - enemy.radius - player.radius < 1) {
+                    takeDamage(10);
+                    setTimeout(() => enemies.splice(enemyIndex, 1), 0);
+                    // Create explosion effect on player
+                    for (let i = 0; i < player.radius * 0.5; i++) {
+                        particles.push(new Particle(player.x, player.y, Math.random() * 2, '#ef4444', {
+                            x: (Math.random() - 0.5) * (Math.random() * 6),
+                            y: (Math.random() - 0.5) * (Math.random() * 6),
+                        }));
+                    }
+                }
+
+                // Collision: Arrow vs Enemy
+                arrows.forEach((arrow, arrowIndex) => {
+                    const distArrowEnemy = Math.hypot(arrow.x - enemy.x, arrow.y - enemy.y);
+                    if (distArrowEnemy - enemy.radius - arrow.radius < 1) {
+                        // Create explosion effect
+                        for (let i = 0; i < enemy.radius * 2; i++) {
+                            particles.push(new Particle(arrow.x, arrow.y, Math.random() * 2, '#fde047', {
+                                x: (Math.random() - 0.5) * (Math.random() * 6),
+                                y: (Math.random() - 0.5) * (Math.random() * 6),
+                            }));
+                        }
+                        
+                        // Increase score
+                        score += 100;
+                        scoreEl.innerHTML = score;
+
+                        // Use setTimeout to avoid flickering issues from modifying array while iterating
+                        setTimeout(() => {
+                            enemies.splice(enemyIndex, 1);
+                            arrows.splice(arrowIndex, 1);
+                        }, 0);
+                    }
+                });
+            });
+        }
+        
+        // --- Event Listeners ---
+        let mouse = { x: canvas.width / 2, y: canvas.height / 2 };
+        window.addEventListener('mousemove', (event) => {
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = event.clientX - rect.left;
+            mouse.y = event.clientY - rect.top;
+        });
+
+        window.addEventListener('click', (event) => {
+             if (player && player.health > 0 && !isAutoShooting) {
+                const rect = canvas.getBoundingClientRect();
+                const clickX = event.clientX - rect.left;
+                const clickY = event.clientY - rect.top;
+                const angle = Math.atan2(clickY - player.y, clickX - player.x);
+                const speed = 7;
+                const velocity = {
+                    x: Math.cos(angle) * speed,
+                    y: Math.sin(angle) * speed,
+                };
+                arrows.push(new Arrow(player.x, player.y, velocity));
+             }
+        });
+
+        startGameBtn.addEventListener('click', () => {
+            init();
+            gameLoop();
+            startSpawning();
+        });
+
+        nukeBtn.addEventListener('click', () => {
+            if (!nukeUsed && player && player.health > 1) {
+                // Screen flash effect
+                ctx.fillStyle = 'white';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                
+                enemies.forEach(enemy => {
+                    // Create explosion on each enemy
+                     for (let i = 0; i < enemy.radius * 2; i++) {
+                        particles.push(new Particle(enemy.x, enemy.y, Math.random() * 2, '#fde047', {
+                            x: (Math.random() - 0.5) * (Math.random() * 10),
+                            y: (Math.random() - 0.5) * (Math.random() * 10),
+                        }));
+                    }
+                });
+                
+                enemies = []; // Clear all enemies
+                score += 500; // Bonus points for using ability
+                scoreEl.innerHTML = score;
+                takeDamage(player.health - 1); // Set player health to 1
+                
+                nukeUsed = true;
+                nukeBtn.disabled = true;
+            }
+        });
+
+        autoShootBtn.addEventListener('click', () => {
+            if (isAutoShooting || !player || player.health <= 5) return;
+            isAutoShooting = true;
+            autoShootBtn.disabled = true;
+            takeDamage(5);
+
+            autoShootInterval = setInterval(() => {
+                if(player.health <= 0) return;
+                const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+                const speed = 7;
+                const velocity = {
+                    x: Math.cos(angle) * speed,
+                    y: Math.sin(angle) * speed,
+                };
+                arrows.push(new Arrow(player.x, player.y, velocity));
+            }, 150); // Fires an arrow every 150ms
+ 
+            setTimeout(() => {
+                clearInterval(autoShootInterval);
+                isAutoShooting = false;
+                if(player.health > 5) {
+                     autoShootBtn.disabled = false;
+                }
+            }, 5000); // Stop after 5 seconds
+        });
+
+        stopSpawnBtn.addEventListener('click', () => {
+            if (isSpawningStopped || !player || player.health <= 10) return;
+            isSpawningStopped = true;
+            stopSpawnBtn.disabled = true;
+            takeDamage(10);
+
+            // Stop spawning
+            clearInterval(spawnInterval);
+            clearInterval(difficultyInterval);
+
+            setTimeout(() => {
+                if (player.health <= 0) return; // Don't restart if game is over
+                startSpawning();
+                isSpawningStopped = false;
+                if (player.health > 10) {
+                    stopSpawnBtn.disabled = false;
+                }
+            }, 5000); // Resume after 5 seconds
+        });
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            if(player) {
+                player.x = canvas.width / 2;
+                player.y = canvas.height / 2;
+            }
+        }
+        window.addEventListener('resize', resizeCanvas);
+        
+        // Initial setup
+        resizeCanvas();
+
+    </script>
+</body>
+</html>
+
